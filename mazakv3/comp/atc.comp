@@ -180,11 +180,11 @@ author "Andrew Beck 11-1-24; interlocks, timeouts and faults added 2026-10-14; Z
 
 #define TRIP(reason) do { \
     saved_out = atc_out_position; \
-    fault_set(1); \
-    fault_step_set(state); \
-    fault_reason_set((reason)); \
-    atc_out_position_set(atc_in_position); \
-    state_set(ST_FAULT); \
+    fault = 1; \
+    fault_step = state; \
+    fault_reason = (reason); \
+    atc_out_position = atc_in_position; \
+    state = ST_FAULT; \
 } while (0)
 
 FUNCTION(_) {
@@ -201,42 +201,42 @@ FUNCTION(_) {
 	if (speed > 1) speed = 1;
 	if (speed < min_speed) speed = min_speed;
 	if (speed <= 0) speed = 1;
-	arm_maxv_set(arm_maxv_full * speed);
-	speed_pct_set(speed * 100);
+	arm_maxv = arm_maxv_full * speed;
+	speed_pct = speed * 100;
 
 	/* step mode: Next only counts while a step is waiting */
 	if (!step_mode) go_armed = 0;
 	else if (step_go && !prev_step_go && step_waiting) go_armed = 1;
 	prev_step_go = step_go;
-	step_waiting_set(0);
+	step_waiting = 0;
 
 	/* change request: level, not edge, so a reset can resume a waiting M6.
 	   atc-changed is held until iocontrol drops the request. */
-	if (!atc_change_command && state == 0) atc_changed_set(0);
+	if (!atc_change_command && state == 0) atc_changed = 0;
 	tool_change = atc_change_command && !atc_changed;
 	prev_atc_change_command = atc_change_command;
 
 	/* a change that was stopped (Stop / E-stop / abort) while faulted */
-	if (state == ST_FAULT && !atc_change_command) fault_reason_set(R_ABORTED);
+	if (state == ST_FAULT && !atc_change_command) fault_reason = R_ABORTED;
 
 	/* fault reset (rising edge): M6 still waiting -> retry the step that
 	   faulted with the arm target it had; otherwise back to idle */
 	if (fault_reset && !prev_fault_reset && state == ST_FAULT) {
 		if (atc_change_command && fault_reason != R_ABORTED) {
-			state_set(fault_step);
-			atc_out_position_set(saved_out);
+			state = fault_step;
+			atc_out_position = saved_out;
 		} else {
-			state_set(0);
+			state = 0;
 		}
-		fault_set(0);
-		fault_step_set(0);
-		fault_reason_set(0);
+		fault = 0;
+		fault_step = 0;
+		fault_reason = 0;
 	}
 	prev_fault_reset = fault_reset;
 
 	/* step timer */
-	if (state != prev_state) { step_time_set(0); work_time = 0; }
-	else { step_time_set(step_time + (fperiod)); work_time += fperiod * speed; }
+	if (state != prev_state) { step_time = 0; work_time = 0; }
+	else { step_time += fperiod; work_time += fperiod * speed; }
 	prev_state = state;
 
 	/* spindle-held debounce: the arm swinging off the tool drags the held
@@ -270,121 +270,121 @@ FUNCTION(_) {
 	switch(state) {
 		case 0:
 			if (tool_change == 1) {
-				atc_changed_set(0);
+				atc_changed = 0;
 				/* every change starts clamped: drop an unclamp left on by
 				   an earlier fault (drawbar.comp B+ takeover, 2026-10-25) */
-				tool_unclamp_set(0);
+				tool_unclamp = 0;
 				/* checks before the arm moves at all */
 				if (!spindle_held)        TRIP(R_SPINDLE);
 				else if (!y_ok)           TRIP(R_Y_HEIGHT);
 				else if (!z_ok)           TRIP(R_Z_POS);
 				else if (!debug) {
 					/* wait for the magazine if it is still fetching */
-					state_set(tool_prepared ? 1 : 2);
+					state = tool_prepared ? 1 : 2;
 				}
 			}
 			break;
 
 		case 2:
 			/* M6 came while the magazine was still swapping pots */
-			if (tool_prepared && shifter_ok) state_set(1);
+			if (tool_prepared && shifter_ok) state = 1;
 			break;
 
 		case 1:
 			/* target can be a hair off 0 / 500 after an E-stop hold */
 			if (AT(0) && fabs(atc_out_position) < 0.01) {
-				atc_out_position_set(0);
-				state_set(10);
+				atc_out_position = 0;
+				state = 10;
 			}
 			if (AT(500) && fabs(atc_out_position - 500) < 0.01) {
-				atc_out_position_set(500);
-				state_set(110);
+				atc_out_position = 500;
+				state = 110;
 			}
 			break;
 
 		/* ---- arm at 0: swap via 100 -> 418 -> 500 ---- */
 		case 10:
 			if (AT(0) && atc_home_switch) {
-				atc_out_position_set(100);
-				if (!debug) state_set(20);
+				atc_out_position = 100;
+				if (!debug) state = 20;
 			}
 			break;
 
 		case 20:
 			if (AT(100) && atc_tool_pos_1) {
-				tool_unclamp_set(1);
-				if (!debug) state_set(30);
+				tool_unclamp = 1;
+				if (!debug) state = 30;
 			}
 			break;
 
 		case 30:
 			if (tool_unclamped && !tool_clamped) {
-				atc_out_position_set(418);
-				if (!debug) state_set(40);
+				atc_out_position = 418;
+				if (!debug) state = 40;
 			}
 			break;
 
 		case 40:
 			if (AT(418) && atc_tool_pos_2) {
-				tool_unclamp_set(0);
-				if (!debug) state_set(45);
+				tool_unclamp = 0;
+				if (!debug) state = 45;
 			}
 			break;
 
 		case 45:
 			if (tool_clamped && !tool_unclamped) {
-				if (!debug) state_set(50);
+				if (!debug) state = 50;
 			}
 			break;
 
 		case 50:
-			atc_out_position_set(500);
+			atc_out_position = 500;
 			if (AT(500) && atc_home_switch) {
-				atc_changed_set(1);
-				state_set(0);
+				atc_changed = 1;
+				state = 0;
 			}
 			break;
 
 		/* ---- arm at 500: swap via 418 -> 100 -> 0 ---- */
 		case 110:
 			if (AT(500)) {
-				atc_out_position_set(418);
-				if (!debug) state_set(120);
+				atc_out_position = 418;
+				if (!debug) state = 120;
 			}
 			break;
 
 		case 120:
 			if (AT(418) && atc_tool_pos_2) {
-				tool_unclamp_set(1);
-				if (!debug) state_set(130);
+				tool_unclamp = 1;
+				if (!debug) state = 130;
 			}
 			break;
 
 		case 130:
 			if (tool_unclamped && !tool_clamped) {
-				atc_out_position_set(100);
-				if (!debug) state_set(140);
+				atc_out_position = 100;
+				if (!debug) state = 140;
 			}
 			break;
 
 		case 140:
 			if (AT(100) && atc_tool_pos_1) {
-				tool_unclamp_set(0);
-				if (!debug) state_set(145);
+				tool_unclamp = 0;
+				if (!debug) state = 145;
 			}
 			break;
 
 		case 145:
 			if (tool_clamped && !tool_unclamped) {
-				if (!debug) state_set(150);
+				if (!debug) state = 150;
 			}
 			break;
 
 		case 150:
-			atc_out_position_set(0);
+			atc_out_position = 0;
 			if (AT(0) && atc_home_switch) {
-				atc_changed_set(1);
-				state_set(0);
+				atc_changed = 1;
+				state = 0;
 			}
 			break;
 
@@ -393,7 +393,7 @@ FUNCTION(_) {
 			break;
 
 		default:
-			default_bit_set(1);
+			default_bit = 1;
 	}
 
 	/* step mode: a step that moves the arm or the drawbar is held back
@@ -403,16 +403,16 @@ FUNCTION(_) {
 		if (go_armed) {
 			go_armed = 0;
 		} else {
-			next_arm_pos_set(atc_out_position);
-			next_unclamp_set(tool_unclamp);
-			state_set(snap_state);
-			atc_out_position_set(snap_out);
-			tool_unclamp_set(snap_unclamp);
-			atc_changed_set(snap_changed);
-			step_waiting_set(1);
+			next_arm_pos = atc_out_position;
+			next_unclamp = tool_unclamp;
+			state = snap_state;
+			atc_out_position = snap_out;
+			tool_unclamp = snap_unclamp;
+			atc_changed = snap_changed;
+			step_waiting = 1;
 			/* re-enter the state next cycle: timer from 0, one-shots run again */
 			prev_state = ~0u;
-			step_time_set(0);
+			step_time = 0;
 			work_time = 0;
 		}
 	}
@@ -423,12 +423,12 @@ FUNCTION(_) {
 		int idle = state == 0 || (state == ST_FAULT && !atc_change_command);
 		int ok = manual_mode && idle && machine_on && arm_homed;
 		int dir = !ok ? 0 : (jog_fwd && !jog_rev) ? 1 : (jog_rev && !jog_fwd) ? -1 : 0;
-		manual_ok_set(ok);
+		manual_ok = ok;
 		if (dir > 0) {
-			atc_out_position_set(500);
+			atc_out_position = 500;
 			jog_dir = 1;
 		} else if (dir < 0) {
-			atc_out_position_set(0);
+			atc_out_position = 0;
 			jog_dir = -1;
 		} else if (jog_dir) {
 			/* released (or no longer allowed): brake to a stop */
@@ -436,15 +436,15 @@ FUNCTION(_) {
 			if (arm_maxa > 0) stop += v * fabs(v) / (2 * arm_maxa);
 			if (stop < 0) stop = 0;
 			if (stop > 500) stop = 500;
-			atc_out_position_set(stop);
+			atc_out_position = stop;
 			jog_dir = 0;
 		}
-		if (ok && unclamp_toggle && !prev_unclamp_toggle) tool_unclamp_set(!tool_unclamp);
+		if (ok && unclamp_toggle && !prev_unclamp_toggle) tool_unclamp = !tool_unclamp;
 		prev_unclamp_toggle = unclamp_toggle;
 	}
 	prev_in = atc_in_position;
 
 	/* E-stop / machine off: target = where the arm really is */
-	hold_set(!machine_on && arm_homed);
-	if (hold) atc_out_position_set(arm_fb);
+	hold = !machine_on && arm_homed;
+	if (hold) atc_out_position = arm_fb;
 }
