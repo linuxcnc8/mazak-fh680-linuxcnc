@@ -118,7 +118,9 @@ setp atc.0.step-timeout  [ATC]STEP_TIMEOUT
 #        4 machine off mid-sequence  5 bad pocket
 # LinuxCNC 2.9.3 has no pushmsg (new in 2.10): plain message comps instead.
 # The step and reason numbers are on the toolchanger panel.
-loadrt message names=atcfaultmsg,magfaultmsg messages="ATC fault - see step and reason on the toolchanger panel,MAG fault - see step and reason on the toolchanger panel"
+# All message comps must be in this ONE loadrt (a 2nd "loadrt message" fails:
+# "message: already exists"). drawbarmsg is used further down.
+loadrt message names=atcfaultmsg,magfaultmsg,drawbarmsg messages="ATC fault - see step and reason on the toolchanger panel,MAG fault - see step and reason on the toolchanger panel,Drawbar unclamp refused - machine off / spindle on or turning / toolchanger busy"
 addf atcfaultmsg servo-thread
 addf magfaultmsg servo-thread
 
@@ -228,6 +230,6 @@ net drawbar-feed-inhibit     drawbar.0.feed-inhibit     =>  motion.feed-inhibit
 # Refused message: its own message comp, NOT a 3rd pushmsg message - a
 # longer pushmsg msgs= (170 chars) crashed rtapi_app at startup on
 # 2026-10-24 (it loads fine in halrun).  The reason number is drawbar.0.refuse-reason.
-loadrt message names=drawbarmsg messages="Drawbar unclamp refused - machine off / spindle on or turning / toolchanger busy"
+# (drawbarmsg is loaded with the other message comps near the top of this file)
 addf drawbarmsg servo-thread
 net drawbar-refused     drawbar.0.refused        =>  drawbarmsg.trigger
