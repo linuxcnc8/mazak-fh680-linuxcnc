@@ -110,15 +110,17 @@ setp atc.0.step-timeout  [ATC]STEP_TIMEOUT
 # A fault stops the arm where it is, aborts the program (so the M6 doesn't
 # hang waiting for tool-changed) and pops up an error with step + reason.
 # Clear it with:  halcmd setp atc.0.fault-reset 1 ; halcmd setp atc.0.fault-reset 0
-# Fault reasons (pushmsg's whole msgs= is limited to ~120 characters, so
-# the codes are listed here instead of in the message):
+# Fault reasons (shown as step + reason numbers on the toolchanger panel):
 #   ATC  1 step timeout  2 spindle not held  3 Y not at height  4 aborted
 #        5 no tool prepared  6 shifter not clear (outside -600..0)
 #        7 Z not at toolchange position
 #   MAG  1 step timeout  2 shifter not clear  3 arm not at rest
 #        4 machine off mid-sequence  5 bad pocket
-loadrt pushmsg msgs="e|atcfault|ATC fault step {s:step} reason {s:reason}","e|magfault|MAG fault step {s:step} reason {s:reason}"
-addf pushmsg servo-thread
+# LinuxCNC 2.9.3 has no pushmsg (new in 2.10): plain message comps instead.
+# The step and reason numbers are on the toolchanger panel.
+loadrt message names=atcfaultmsg,magfaultmsg messages="ATC fault - see step and reason on the toolchanger panel,MAG fault - see step and reason on the toolchanger panel"
+addf atcfaultmsg servo-thread
+addf magfaultmsg servo-thread
 
 # faults that abort the program - OR gate (only the mag uses it now)
 loadrt logic names=tc-fault-any personality=0x202
@@ -126,9 +128,9 @@ addf tc-fault-any servo-thread
 
 # atc faults do NOT abort (an abort mid-M6 makes LinuxCNC record the change
 # as done) - M6 waits, fix the cause, reset to resume.  Only mag faults abort.
-net atc-fault         atc.0.fault         =>  pushmsg.atcfault.trigger
-net atc-fault-step    atc.0.fault-step    =>  pushmsg.atcfault.step
-net atc-fault-reason  atc.0.fault-reason  =>  pushmsg.atcfault.reason
+net atc-fault         atc.0.fault         =>  atcfaultmsg.trigger
+net atc-fault-step    atc.0.fault-step
+net atc-fault-reason  atc.0.fault-reason
 
 ######################magazine interlocks, faults, pot tracking (2026-10-14)#################
 # Carousel only turns while the shifter is between -600 and 0; shifter only
@@ -149,9 +151,9 @@ net mag-saved-pot-out  magstate.saved-pot-out     =>  mag.0.saved-pot-out
 net mag-saved-pocket   magstate.saved-pot-pocket  =>  mag.0.saved-pot-pocket
 
 # mag fault -> error message + program abort (no E-stop)
-net mag-fault         =>  pushmsg.magfault.trigger  tc-fault-any.in-01
-net mag-fault-step    mag.0.fault-step    =>  pushmsg.magfault.step
-net mag-fault-reason  mag.0.fault-reason  =>  pushmsg.magfault.reason
+net mag-fault         =>  magfaultmsg.trigger  tc-fault-any.in-01
+net mag-fault-step    mag.0.fault-step
+net mag-fault-reason  mag.0.fault-reason
 
 # either fault aborts the program
 net tc-fault-abort    tc-fault-any.or  =>  halui.abort
